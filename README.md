@@ -2,7 +2,7 @@
 
 A Node.js broker translates a crypto order into a signed dollar amount. A Go ledger decides whether the wallet can cover it. Two simultaneous purchases can compete for the same balance, so checking funds and recording a debit happen under one lock.
 
-[Interactive browser simulation](https://raw.githack.com/Carlosjunior4/vaultx-trading-platform/portfolio-review/docs/index.html) · [CI runs](https://github.com/Carlosjunior4/vaultx-trading-platform/actions/workflows/ci.yml) · [Tests](main_test.go) · [Broker](vault-broker/server.js)
+[Interactive browser simulation](https://raw.githack.com/Carlosjunior4/vaultx-trading-platform/main/docs/index.html) · [CI runs](https://github.com/Carlosjunior4/vaultx-trading-platform/actions/workflows/ci.yml) · [Tests](main_test.go) · [Broker](vault-broker/server.js)
 
 ```mermaid
 sequenceDiagram
