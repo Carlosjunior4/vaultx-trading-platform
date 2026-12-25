@@ -1,8 +1,8 @@
 package main
 
 import (
-	"fmt"
 	"log"
+	"math"
 	"sync"
 
 	"github.com/gofiber/fiber/v2"
@@ -21,15 +21,9 @@ type TransactionRequest struct {
 	Type   string  `json:"type"`
 }
 
-// --- BANCO DE DADOS (MEMÓRIA) ---
-var (
-	wallets = map[string]*Wallet{
-		"user123": {ID: "user123", Balance: 10000.00},
-	}
-	mutex sync.Mutex
-)
-
-func main() {
+func newApp() *fiber.App {
+	wallets := map[string]Wallet{"user123": {ID: "user123", Balance: 10000}}
+	var mutex sync.Mutex
 	app := fiber.New()
 	app.Use(cors.New())
 
@@ -66,13 +60,22 @@ func main() {
 			return c.Status(400).JSON(fiber.Map{"error": "Saldo insuficiente"})
 		}
 
-		wallet.Balance += req.Amount
+		cents := math.Round(req.Amount * 100)
+		if cents == 0 || math.Abs(cents) > 1e12 || req.Amount != cents/100 {
+			return c.Status(400).JSON(fiber.Map{"error": "Invalid cent amount"})
+		}
+		next := math.Round(wallet.Balance*100) + cents
+		if next > 1e12 {
+			return c.Status(400).JSON(fiber.Map{"error": "Balance limit exceeded"})
+		}
+		wallet.Balance = next / 100
 		wallets[req.UserID] = wallet
-
-		fmt.Printf("💰 Nova transação: %.2f | Novo Saldo: %.2f\n", req.Amount, wallet.Balance)
 		return c.JSON(wallet)
 	})
 
-	fmt.Println("🚀 VaultX Ledger rodando na porta 3001")
-	log.Fatal(app.Listen(":3001"))
+	return app
+}
+
+func main() {
+	log.Fatal(newApp().Listen("127.0.0.1:3001"))
 }
