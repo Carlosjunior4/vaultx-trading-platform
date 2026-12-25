@@ -1,0 +1,55 @@
+<!doctype html>
+<html lang="en">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>VaultX | Interactive example</title>
+<style>
+*{box-sizing:border-box}
+body{margin:0;background:#101b29;color:#f4f7fa;font:17px/1.55 system-ui}
+main{width:min(660px,92%);margin:8vh auto}
+small,a{color:#7fe6ca}
+h1{font-size:clamp(32px,7vw,54px);line-height:1.1;letter-spacing:-.04em;margin:18px 0}
+p,li{color:#bfcede}
+section{background:#1c2e43;border-radius:18px;padding:clamp(16px,4vw,32px);margin:28px 0}
+output{display:block;font-size:clamp(22px,5vw,34px);font-weight:650;margin-bottom:20px}
+button{background:#91edd1;color:#102536;border:0;border-radius:8px;font:600 15px system-ui;padding:13px;margin:3px;cursor:pointer}
+button:hover{background:white}
+button:last-child{background:#344b64;color:white}
+ol{padding-left:24px;overflow-wrap:anywhere}
+</style>
+<main>
+<small>CARLOS JUNIOR / INTERACTIVE EXAMPLE</small>
+<h1>VaultX</h1>
+<p>Buy at a fixed price of $50,000 per BTC. Try spending more than the cash balance.</p>
+<section>
+<output></output>
+<button>Buy 0.01 BTC</button>
+<button>Buy 0.1 BTC</button>
+<button>Buy 1 BTC</button>
+<button onclick="location.reload()">Reset</button>
+<ol aria-live="polite"></ol>
+</section>
+<p>Browser simulation with sample data. No API calls or persistent storage.</p>
+<a href="https://github.com/Carlosjunior4/vaultx-trading-platform/tree/portfolio-review">Explore the implementation on GitHub →</a>
+</main>
+<script>
+let cash = 10000;
+function describe() { return '$' + cash.toLocaleString('en-US') + ' available'; }
+function run(i) {
+  const cost = [500, 5000, 50000][i];
+  if (cash < cost) return 'Rejected · insufficient funds';
+  cash -= cost;
+  return 'Executed · $' + cost + ' debited';
+}
+const summary = document.querySelector('output');
+summary.textContent = describe();
+document.querySelectorAll('section button:not(:last-of-type)').forEach((button, index) => {
+  button.onclick = () => {
+    const event = document.createElement('li');
+    event.textContent = run(index);
+    summary.textContent = describe();
+    document.querySelector('ol').prepend(event);
+  };
+});
+</script>
+</html>

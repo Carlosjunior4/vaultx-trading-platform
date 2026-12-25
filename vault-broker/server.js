@@ -1,76 +1,49 @@
 const express = require("express");
 const axios = require("axios");
-const cors = require("cors");
 
-const app = express();
-app.use(express.json());
-app.use(cors());
+const quotes = new Map([["BTC", 50000], ["ETH", 2500]]);
 
-// Endereços dos nossos outros microsserviços
-const LEDGER_URL = "http://localhost:3001"; // Go
-const MARKET_URL = "http://localhost:8000"; // Python
-
-// ROTA DE COMPRA/VENDA (A Mágica Acontece Aqui)
-app.post("/trade", async (req, res) => {
-  const { userId, coin, amount, type } = req.body;
-  // type: "BUY" ou "SELL"
-  // amount: Quantidade de moedas (ex: 0.1 BTC)
-
-  try {
-    console.log(
-      `🤖 Iniciando Trade: ${type} ${amount} ${coin} para ${userId}...`,
-    );
-
-    // PASSO 1: Perguntar ao Python quanto custa a moeda AGORA
-    const priceResponse = await axios.get(`${MARKET_URL}/price/${coin}`);
-    const currentPrice = priceResponse.data.price;
-
-    if (!currentPrice)
-      return res.status(500).json({ error: "Mercado indisponível" });
-
-    // PASSO 2: Calcular o total em Dólares
-    // Se for COMPRA, o custo é negativo (sai da conta). Se for VENDA, é positivo.
-    let totalCost = currentPrice * amount;
-    if (type === "BUY") {
-      totalCost = -totalCost; // Remove dinheiro
+function createBroker(ledger = axios.create({
+  baseURL: process.env.LEDGER_URL || "http://127.0.0.1:3001",
+  timeout: 3000,
+})) {
+  const app = express();
+  app.use(express.json());
+  app.post("/trade", async (req, res) => {
+    const { userId, coin, amount, type } = req.body || {};
+    const symbol = typeof coin === "string" ? coin.toUpperCase() : "";
+    if (!["BUY", "SELL"].includes(type) || !quotes.has(symbol) ||
+        !Number.isFinite(amount) || amount <= 0 || typeof userId !== "string" || !userId.trim()) {
+      return res.status(400).json({ error: "Invalid trade" });
     }
 
-    console.log(
-      `💰 Cotação: $${currentPrice} | Total Transação: $${totalCost}`,
-    );
-
-    // PASSO 3: Tentar executar no Cofre (Go)
-    // O Go vai bloquear se não tiver saldo (Atomicidade)
-    const ledgerResponse = await axios.post(`${LEDGER_URL}/transaction`, {
-      user_id: userId,
-      amount: totalCost, // Manda o valor já negativo se for compra
-      type: `TRADE_${type}_${coin.toUpperCase()}`,
-    });
-
-    // Se chegou aqui, o Go aprovou!
-    return res.json({
-      status: "EXECUTED",
-      details: {
-        coin: coin,
-        amount: amount,
-        price_at_execution: currentPrice,
-        total_value: Math.abs(totalCost), // Valor absoluto para mostrar bonito
-        new_balance: ledgerResponse.data.new_balance,
-      },
-    });
-  } catch (error) {
-    // Se o Go recusou (Erro 400 - Saldo Insuficiente)
-    if (error.response && error.response.data) {
-      console.log("❌ Transação Recusada pelo Cofre:", error.response.data);
-      return res
-        .status(400)
-        .json({ error: "Transação falhou", reason: error.response.data });
+    try {
+      const price = process.env.MARKET_URL
+        ? (await axios.get(`${process.env.MARKET_URL}/price/${symbol}`, { timeout: 3000 })).data.price
+        : quotes.get(symbol);
+      if (!Number.isFinite(price) || price <= 0) throw new Error("Invalid quote");
+      const cents = Math.round(price * amount * 100);
+      if (!Number.isSafeInteger(cents) || cents < 1 || cents > 1e12) {
+        return res.status(400).json({ error: "Trade outside settlement range" });
+      }
+      const { data } = await ledger.post("/transaction", {
+        user_id: userId,
+        amount: type === "BUY" ? -cents / 100 : cents / 100,
+        type: `TRADE_${type}_${symbol}`,
+      });
+      return res.json({ status: "EXECUTED", details: {
+        coin: symbol, amount, price_at_execution: price,
+        total_value: cents / 100, new_balance: data.balance,
+      } });
+    } catch (error) {
+      if ([400, 404].includes(error.response?.status)) {
+        return res.status(error.response.status).json({ error: "Trade rejected", reason: error.response.data });
+      }
+      return res.status(502).json({ error: "Trading service unavailable" });
     }
-    console.error("Erro interno:", error.message);
-    return res.status(500).json({ error: "Erro no Broker" });
-  }
-});
+  });
+  return app;
+}
 
-app.listen(4000, () => {
-  console.log("👔 VaultX Broker (Gerente) rodando na porta 4000");
-});
+if (require.main === module) createBroker().listen(4000, "127.0.0.1");
+module.exports = createBroker;
