@@ -3,26 +3,37 @@ package main
 import (
 	"log"
 	"math"
+	"strings"
 	"sync"
 
 	"github.com/gofiber/fiber/v2"
 	"github.com/gofiber/fiber/v2/middleware/cors"
 )
 
-// --- ESTRUTURAS ---
+const receiptLimit = 1024
+
 type Wallet struct {
 	ID      string  `json:"id"`
 	Balance float64 `json:"balance"`
 }
 
 type TransactionRequest struct {
-	UserID string  `json:"user_id"`
-	Amount float64 `json:"amount"`
-	Type   string  `json:"type"`
+	UserID   string  `json:"user_id"`
+	Amount   float64 `json:"amount"`
+	Quantity float64 `json:"quantity"`
+	Price    float64 `json:"price"`
+	Type     string  `json:"type"`
+}
+
+type receipt struct {
+	request TransactionRequest
+	wallet  Wallet
 }
 
 func newApp() *fiber.App {
 	wallets := map[string]Wallet{"user123": {ID: "user123", Balance: 10000}}
+	receipts := make(map[string]receipt)
+	var keys []string
 	var mutex sync.Mutex
 	app := fiber.New()
 	app.Use(cors.New())
@@ -47,29 +58,51 @@ func newApp() *fiber.App {
 			return c.Status(400).JSON(fiber.Map{"error": "Dados inválidos"})
 		}
 
+		key := strings.TrimSpace(c.Get("Idempotency-Key"))
+		if len(key) > 128 || len(req.Type) > 64 {
+			return c.Status(400).JSON(fiber.Map{"error": "Invalid key or transaction type"})
+		}
+		cents := math.Round(req.Amount * 100)
+		if cents == 0 || math.Abs(cents) > 1e12 || req.Amount != cents/100 {
+			return c.Status(400).JSON(fiber.Map{"error": "Invalid cent amount"})
+		}
+
 		mutex.Lock()
 		defer mutex.Unlock()
+		if saved, ok := receipts[key]; ok {
+			if saved.request != req {
+				return c.Status(409).JSON(fiber.Map{"error": "Key already used for another settlement"})
+			}
+			c.Set("Idempotency-Replayed", "true")
+			return c.JSON(saved.wallet)
+		}
 
 		wallet, exists := wallets[req.UserID]
 		if !exists {
 			return c.Status(404).JSON(fiber.Map{"error": "Usuário inexistente"})
 		}
 
-		// Verifica saldo se for saque/compra (valor negativo)
-		if req.Amount < 0 && (wallet.Balance+req.Amount) < 0 {
+		next := math.Round(wallet.Balance*100) + cents
+		if next < 0 {
 			return c.Status(400).JSON(fiber.Map{"error": "Saldo insuficiente"})
 		}
-
-		cents := math.Round(req.Amount * 100)
-		if cents == 0 || math.Abs(cents) > 1e12 || req.Amount != cents/100 {
-			return c.Status(400).JSON(fiber.Map{"error": "Invalid cent amount"})
-		}
-		next := math.Round(wallet.Balance*100) + cents
 		if next > 1e12 {
 			return c.Status(400).JSON(fiber.Map{"error": "Balance limit exceeded"})
 		}
 		wallet.Balance = next / 100
 		wallets[req.UserID] = wallet
+		if key != "" {
+			// Fiber reuses request buffers after the handler returns.
+			key = strings.Clone(key)
+			req.UserID = strings.Clone(req.UserID)
+			req.Type = strings.Clone(req.Type)
+			if len(keys) == receiptLimit {
+				delete(receipts, keys[0])
+				keys = keys[1:]
+			}
+			keys = append(keys, key)
+			receipts[key] = receipt{req, wallet}
+		}
 		return c.JSON(wallet)
 	})
 
