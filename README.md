@@ -26,6 +26,19 @@ curl -s http://127.0.0.1:3001/balance/user123
 
 On a fresh start the wallet holds $10,000. The example leaves $9,500. Repeat with 1 BTC to trigger an overdraft rejection. Read the wallet again to verify the balance stayed unchanged.
 
+## Retry a trade
+
+Add `-H 'Idempotency-Key: purchase-42'` to the trade above and run it twice
+on a fresh ledger. Both responses report $9,500. The second has the header
+`Idempotency-Replayed: true` and returns the original receipt, even if the
+current balance has since changed. A different amount, side, symbol, user or
+quote with the same key returns 409. Check the wallet before issuing a new key
+after a price change. Keys are global to this demo, so use a new UUID per order.
+
+The last 1,024 successful keyed settlements are kept in memory, in insertion
+order. An evicted key or a restart loses that protection. Unkeyed calls still
+settle independently.
+
 ## Engineering decisions
 
 - Fixed demo quotes make tests reproducible. BTC is $50,000 and ETH is $2,500. Set `MARKET_URL` for a service exposing `GET /price/{symbol}` with a numeric `price` field.
@@ -34,4 +47,4 @@ On a fresh start the wallet holds $10,000. The example leaves $9,500. Repeat wit
 
 ## Scope
 
-This is an in-memory cash settlement exercise. SELL credits cash without tracking asset ownership. Restarting clears balances. Authentication, durable storage and idempotent retries are outside this demo. Keep both services local.
+This is an in-memory cash settlement exercise. SELL credits cash without tracking asset ownership. Restarting clears balances. Authentication and durable storage are outside this demo. Keep both services local.
